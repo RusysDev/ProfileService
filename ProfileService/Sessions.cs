@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -50,22 +51,37 @@ public static class SessionManager {
 	}
 
 
+	private static CancellationTokenSource? _disableToken;
+	private static ConcurrentDictionary<string, CancellationTokenSource?> DisabledUsers { get; set; } = [];
+	public static void DisableUser(string username, bool @lock = true) {
+		var du = DisabledUsers.TryGetValue(username, out var ct);
+		if (@lock) {
+			if (!du || ct is null) {
+				DisabledUsers[username] = ct = new();
+				_ = Task.Run(async () => {
+					try {
+						Lock(username, true);
+						new ToastMessage() { Icon = @lock ? ToastIcon.Lock : ToastIcon.Unlock, Title = $"Vartotojas {(@lock ? "užrakintas" : "atrakintas")}", Priority = true }.Send(username);
+						await Task.Delay(TimeSpan.FromSeconds(10), ct.Token); //Todo: from config;
+						Lock(username, false);
+						DisabledUsers[username] = null;
+					}
+					catch (OperationCanceledException) { }
 
-	private static Dictionary<string, bool> DisabledUsers { get; set; } = [];
-	public static void DisableUser(string username, bool @lock = true, bool silent = false) {
-		var du = DisabledUsers.TryGetValue(username, out var lk);
-		if (!string.IsNullOrEmpty(username) && (!du || lk != @lock)) {
-			if (du && !silent) {
-				new ToastMessage() { Icon = @lock ? ToastIcon.Lock : ToastIcon.Unlock, Title = $"Vartotojas {(@lock ? "užrakintas" : "atrakintas")}", Priority = true }.Send(username);
+				}, ct.Token);
 			}
-
-			DisabledUsers[username] = @lock;
-			var disablePsi = new ProcessStartInfo("net", $"user {username} /active:{(@lock ? "no" : "yes")}") {
-				CreateNoWindow = true, UseShellExecute = false, Verb = "runas"
-			};
-			Process.Start(disablePsi);
+		}
+		else if (du) {
+			ct?.Cancel(); DisabledUsers[username] = null;
+			if (ct is not null) { Lock(username, false); }
 		}
 	}
+
+	private static void Lock(string user, bool lck) =>
+		Process.Start(new ProcessStartInfo("net", $"user {user} /active:{(lck ? "no" : "yes")}") { CreateNoWindow = true, UseShellExecute = false, Verb = "runas" });
+
+
+
 
 	private static SessionUser.UserState MapState(WTS_CONNECT_STATE_CLASS state) => state switch {
 		WTS_CONNECT_STATE_CLASS.WTSActive => SessionUser.UserState.Active,
@@ -74,9 +90,9 @@ public static class SessionManager {
 		_ => SessionUser.UserState.Other
 	};
 
-	public static SessionUser? GetActive() => GetAllSessions(true).FirstOrDefault();
+	public static SessionUser? GetActive() => GetAll(true).FirstOrDefault();
 
-	public static List<SessionUser> GetAllSessions(bool unlocked = false) {
+	public static List<SessionUser> GetAll(bool unlocked = false) {
 		var ret = new List<SessionUser>();
 		IntPtr ppSessionInfo = IntPtr.Zero;
 		int count = 0;

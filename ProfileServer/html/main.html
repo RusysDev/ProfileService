@@ -1,0 +1,71 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kompiuterio limitai</title>
+    <link rel="stylesheet" href="/admin/style.css" />
+</head>
+<body>
+    <nav>
+        <a href="/admin" id="nav-admin">Laikas</a>
+        <a href="/admin/limits" id="nav-limits">Limitai</a>
+        <a href="/admin/message" id="nav-message">Pranešimai</a>
+    </nav>
+
+    <!-- Admin / Time View -->
+    <div id="view-admin" class="view" style="display:none;">
+        <div id="sessions">Kraunama...</div>
+    </div>
+
+    <!-- Limits View -->
+    <div id="view-limits" class="view" style="display:none;">
+        <div id="schedules"></div>
+        <button id="saveBtn">Saugoti</button>
+    </div>
+
+    <!-- Message View -->
+    <div id="view-message" class="view" style="display:none;">
+        <div style="max-width: 500px; margin: 20px auto;">
+            <h2>Siųsti pranešimą vartotojui</h2>
+            <form id="messageForm">
+                <div style="margin-bottom: 10px;">
+                    <label for="userSelect">Vartotojas:</label><br>
+                    <select id="userSelect" style="width: 100%; padding: 5px; margin-bottom: 5px;">
+                        <option value="">-- Pasirinkite vartotoją --</option>
+                    </select>
+                    <input type="text" id="userInputManual" placeholder="Arba įveskite vartotojo vardą rankiniu būdu" style="width: 100%; padding: 5px;" />
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label for="titleInput">Pavadinimas:</label><br>
+                    <input type="text" id="titleInput" required style="width: 100%; padding: 5px;" />
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label for="messageInput">Pranešimas:</label><br>
+                    <textarea id="messageInput" required rows="4" style="width: 100%; padding: 5px;"></textarea>
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label for="iconSelect">Piktograma:</label><br>
+                    <select id="iconSelect" style="width: 100%; padding: 5px;">
+                        <option value="">-- Nėra --</option>
+                        <option value="0">Info</option>
+                        <option value="1">Time-Rem</option>
+                        <option value="2">Time-Add</option>
+                        <option value="3">Lock</option>
+                        <option value="4">Unlock</option>
+                    </select>
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label><input type="checkbox" id="silentCheck" />Tylus</label>
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label><input type="checkbox" id="priorityCheck" />Prioritetinis</label>
+                </div>
+                <button type="submit" id="sendBtn">Siųsti</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/admin/script.js"></script>
+</body>
+</html>

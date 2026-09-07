@@ -48,10 +48,11 @@ app.MapPost("/admin/message/{user}", (string user, ToastMessage msg) => {
 	return ret;
 }).RequireBasicAuth();
 
-app.MapGet("/admin", () => Extensions.GetFile("admin.html")).RequireBasicAuth();
-app.MapGet("/admin/limits", () => Extensions.GetFile("limits.html")).RequireBasicAuth();
-app.MapGet("/admin/message", () => Extensions.GetFile("message.html")).RequireBasicAuth();
+app.MapGet("/admin", () => Extensions.GetFile("main.html")).RequireBasicAuth();
+app.MapGet("/admin/limits", () => Extensions.GetFile("main.html")).RequireBasicAuth();
+app.MapGet("/admin/message", () => Extensions.GetFile("main.html")).RequireBasicAuth();
 app.MapGet("/admin/style.css", () => Extensions.GetFile("style.css"));
+app.MapGet("/admin/script.js", () => Extensions.GetFile("script.js"));
 
 app.Run();
 

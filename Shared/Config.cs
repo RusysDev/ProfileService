@@ -1,30 +1,10 @@
-﻿
-using System.Text.Json;
-
+﻿using System.Text.Json;
 
 namespace ProfileService;
 
 
-
-
-
-
-public class Test {
-	//Get config
-	//Get sessions
-
-
-	//Tick - add session info
-
-	//Messages
-}
-
-
-
-
-
-
 public class Tick {
+	public string? Host { get; set; }
 	public string? User { get; set; }
 	public int Time { get; set; }
 
@@ -32,30 +12,25 @@ public class Tick {
 
 
 public class Daily : Day {
-	public bool? Locked { get; set; }
+	public bool Locked {
+		get {
+			if (Remain < 0) { Remain = 0; }
+			var m = TimeOnly.FromDateTime(DateTime.Now);
+			return !(m >= Start && m <= End && Remain > 0);
+		}
+	}
 	public int Limit { get; set; }
 	public int Remain { get; set; }
 	public int? Incr { get; set; }
+	public int Ticks { get; set; }
 	public ToastMessage? Message { get; set; }
 	public Daily() { }
-	public Daily(Day day) {
-		Time = day.Time; Remain = Limit = day.Time * 60; Start = day.Start; End = day.End;
-		var m = TimeOnly.FromDateTime(DateTime.Now);
-		Locked = m >= Start && m <= End && Remain > 0;
-	}
+	public Daily(Day day) { Time = day.Time; Remain = Limit = day.Time * 60; Start = day.Start; End = day.End; }
 
 	public void SetLimit(Day day) {
 		var sec = day.Time * 60; Incr = sec - Limit;
 		Limit = sec; Remain += Incr.Value; Start = day.Start; End = day.End;
-
 		if (Incr > 0 && Remain > 0) { Message = new("Pridėta laiko", (int)(Incr / 60) + " minutės") { Icon = ToastIcon.TimeAdd }; }
-
-		var m = TimeOnly.FromDateTime(DateTime.Now);
-		if (m >= Start && m <= End) {
-			if (Remain < 1) { Locked = true; Limit += -Remain; Remain = 0; }
-			else Locked = false;
-		}
-		else { Locked = true; }
 	}
 }
 
