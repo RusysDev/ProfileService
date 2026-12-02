@@ -1,42 +1,30 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
-		<TargetFramework>net8.0</TargetFramework>
+		<TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+		<SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+		<EnableWindowsTargeting>true</EnableWindowsTargeting>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
+		<InvariantGlobalization>true</InvariantGlobalization>
 		<Product>RusysDev.LaikoLimitas.0.3</Product>
 		<AssemblyName>LaikoLimitas</AssemblyName>
 		<AssemblyTitle>Laiko Limitas</AssemblyTitle>
 		<ApplicationIcon>icon.ico</ApplicationIcon>
 		<PublishSingleFile>true</PublishSingleFile>
-		<IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
 	</PropertyGroup>
-
 
 	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
 		<DebugType>none</DebugType>
 	</PropertyGroup>
 
-
 	<ItemGroup>
-		<Folder Include="images\" />
+		<EmbeddedResource Include="images\*.png" LogicalName="images/%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<Content Include="images\**\*">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<Pack>true</Pack>
-		</Content>
+		<ProjectReference Include="..\Shared\Shared.csproj" />
 	</ItemGroup>
-
-	<ItemGroup>
-	  <Content Include="icon.ico" />
-	</ItemGroup>
-
-	<ItemGroup>
-	  <ProjectReference Include="..\Shared\Shared.csproj" />
-	</ItemGroup>
-
 
 </Project>

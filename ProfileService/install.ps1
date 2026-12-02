@@ -4,13 +4,13 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     exit 1
 }
 
-$destDir = "C:\ProgramData\Microsoft\ProfileService"
+$destDir = "C:\Program Files\ProfileService"
 $exeName = "ProfileService.exe"
 $sourcePath = Join-Path $PSScriptRoot $exeName
 $destPath = Join-Path $destDir $exeName
 $serviceName = "WinProfService"
 
-$laikoDestDir = "C:\ProgramData\LaikoLimitas"
+$laikoDestDir = "C:\Program Files\ProfileService"
 $laikoExeName = "LaikoLimitas.exe"
 $laikoSourcePath = Join-Path $PSScriptRoot $laikoExeName
 $laikoDestPath = Join-Path $laikoDestDir $laikoExeName
@@ -52,7 +52,7 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to register Windows service." }
 $RegistryPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 $ApprovedPath = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 $ValueName = "LaikoLimitasAgent"
-Set-ItemProperty -Path $RegistryPath -Name $ValueName -Value $laikoDestPath -Force | Out-Null
+Set-ItemProperty -Path $RegistryPath -Name $ValueName -Value "`"$laikoDestPath`"" -Force | Out-Null
 if (Test-Path "$ApprovedPath") {
     $enabledBinary = [byte[]](0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     if (Get-ItemProperty -Path $ApprovedPath -Name $ValueName -ErrorAction SilentlyContinue) {

@@ -1,50 +1,108 @@
-﻿using System.Text.Json;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ProfileService;
-
 
 public class Tick {
 	public string? Host { get; set; }
 	public string? User { get; set; }
 	public int Time { get; set; }
-
 }
 
-
 public class Daily : Day {
-	public bool Locked {
-		get {
-			if (Remain < 0) { Remain = 0; }
-			var m = TimeOnly.FromDateTime(DateTime.Now);
-			return !(m >= Start && m <= End && Remain > 0);
-		}
-	}
+	private int _remain;
+
+	public bool Locked => Remain <= 0 || !IsWithinSchedule(TimeOnly.FromDateTime(DateTime.Now));
+
 	public int Limit { get; set; }
-	public int Remain { get; set; }
+
+	public int Remain {
+		get => _remain;
+		set => _remain = value < 0 ? 0 : value;
+	}
+
 	public int? Incr { get; set; }
 	public int Ticks { get; set; }
 	public ToastMessage? Message { get; set; }
+
 	public Daily() { }
-	public Daily(Day day) { Time = day.Time; Remain = Limit = day.Time * 60; Start = day.Start; End = day.End; }
+
+	public Daily(Day day) {
+		int sec = Math.Max(0, day.Time) * 60;
+		Time = day.Time;
+		Limit = sec;
+		Remain = sec;
+		Start = day.Start;
+		End = day.End;
+	}
+
+	public bool IsWithinSchedule(TimeOnly now) =>
+		Start <= End
+			? now >= Start && now <= End
+			: now >= Start || now <= End;
+
+	public Daily Clone() => new() {
+		Time = Time,
+		Start = Start,
+		End = End,
+		Limit = Limit,
+		Remain = Remain,
+		Incr = Incr,
+		Ticks = Ticks,
+		Message = Message?.Clone()
+	};
 
 	public void SetLimit(Day day) {
-		var sec = day.Time * 60; Incr = sec - Limit;
-		Limit = sec; Remain += Incr.Value; Start = day.Start; End = day.End;
-		if (Incr > 0 && Remain > 0) { Message = new("Pridėta laiko", (int)(Incr / 60) + " minutės") { Icon = ToastIcon.TimeAdd }; }
+		int sec = Math.Max(0, day.Time) * 60;
+		int incr = sec - Limit;
+		Incr = incr;
+		Limit = sec;
+		Remain = Math.Max(0, Remain + incr);
+		Start = day.Start;
+		End = day.End;
+
+		if (incr > 0 && Remain > 0) {
+			int minutes = incr / 60;
+			Message = new ToastMessage("Pridėta laiko", FormatMinutesLt(minutes)) { Icon = ToastIcon.TimeAdd };
+		}
+	}
+
+	private static string FormatMinutesLt(int minutes) {
+		int mod100 = minutes % 100;
+		int mod10 = minutes % 10;
+		string unit = (mod100 is >= 11 and <= 19 || mod10 == 0)
+			? "minučių"
+			: mod10 == 1 ? "minutė" : "minutės";
+		return $"{minutes} {unit}";
 	}
 }
 
-
-
 public class SessionUsers : Dictionary<string, Daily> {
-	public string Date { get; set; } = DateTime.Now.ToString("yyyy-MM-dd");
+	[JsonIgnore]
+	public string Date { get; set; } = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+	public SessionUsers() : base(StringComparer.OrdinalIgnoreCase) { }
+	public SessionUsers(int capacity) : base(capacity, StringComparer.OrdinalIgnoreCase) { }
+	public SessionUsers(IDictionary<string, Daily> dictionary) : base(dictionary, StringComparer.OrdinalIgnoreCase) { }
 
-	public static SessionUsers GetFromFile(string date) {
-		var f = Path.Combine(AppContext.BaseDirectory, "log", $"{date}.json");
+	public SessionUsers Clone() {
+		var copy = new SessionUsers(Count) { Date = Date };
+		foreach (var kv in this) {
+			copy[kv.Key] = kv.Value.Clone();
+		}
+		return copy;
+	}
+
+	public static SessionUsers GetFromFile(string date) =>
+		LoadFromFile(Path.Combine(AppContext.BaseDirectory, "log", $"{date}.json"), date);
+
+	public static SessionUsers LoadFromFile(string filePath, string date) {
 		SessionUsers? ret = null;
-		if (File.Exists(f)) {
-			try { ret = JsonSerializer.Deserialize<SessionUsers>(File.ReadAllText(f)); }
+		if (File.Exists(filePath)) {
+			try {
+				ret = JsonSerializer.Deserialize(File.ReadAllText(filePath), SharedFileJsonContext.Default.SessionUsers);
+			}
 			catch { }
 		}
 		ret ??= [];
@@ -60,17 +118,27 @@ public class ServerConfig {
 	public ClientConfig Client { get; set; } = new();
 }
 
-
 public class ClientConfig {
 	public string ServerHost { get; set; } = "http://localhost:5404";
 	public string ServerSecret { get; set; } = "5ufPJehQpQCc";
+	public string ServiceName { get; set; } = "ProfileService";
+	public string ServiceVersion { get; set; } = "v1";
 	public List<string> IgnoreUsers { get; set; } = ["Administrator"];
 	public int WorkerWait { get; set; } = 10;
 	public int ConfigReload { get; set; } = 60;
 	public int LockDelay { get; set; } = 30;
 	public int LockUnlock { get; set; } = 60;
 	public int LogoutDelay { get; set; } = 15;
-	public Dictionary<string, UserConfig> Users { get; set; } = [];
+	public Dictionary<string, UserConfig> Users { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+	public bool IsIgnoredUser(string username) {
+		foreach (var ignored in IgnoreUsers) {
+			if (string.Equals(ignored, username, StringComparison.OrdinalIgnoreCase)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 public class UserConfig {
@@ -83,7 +151,7 @@ public class UserConfig {
 	public Day Sat { get; set; } = new();
 	public Day Sun { get; set; } = new();
 
-	public Day GetDay() => DateTime.Now.DayOfWeek switch {
+	public Day GetDay(DayOfWeek? dayOfWeek = null) => (dayOfWeek ?? DateTime.Now.DayOfWeek) switch {
 		DayOfWeek.Monday => Mon,
 		DayOfWeek.Tuesday => Tue,
 		DayOfWeek.Wednesday => Wed,
@@ -91,7 +159,7 @@ public class UserConfig {
 		DayOfWeek.Friday => Fri,
 		DayOfWeek.Saturday => Sat,
 		DayOfWeek.Sunday => Sun,
-		_ => new(),
+		_ => Mon,
 	};
 }
 
@@ -99,8 +167,46 @@ public class Day {
 	public TimeOnly Start { get; set; } = new(8, 0);
 	public TimeOnly End { get; set; } = new(21, 0);
 	public int Time { get; set; } = 60;
+
 	public Day() { }
-	public Day(string start, string end, int time) { Start = TimeOnly.Parse(start); End = TimeOnly.Parse(end); Time = time; }
+
+	public Day(string start, string end, int time) {
+		Start = TimeOnly.Parse(start, CultureInfo.InvariantCulture);
+		End = TimeOnly.Parse(end, CultureInfo.InvariantCulture);
+		Time = time;
+	}
 }
 
+public static class FileStorage {
+	public static void AtomicWriteAllText(string path, string content) {
+		string dir = Path.GetDirectoryName(path) ?? AppContext.BaseDirectory;
+		Directory.CreateDirectory(dir);
+		string tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+		try {
+			File.WriteAllText(tmpPath, content);
+			File.Move(tmpPath, path, overwrite: true);
+		}
+		catch {
+			try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+			throw;
+		}
+	}
+}
 
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(ClientConfig))]
+[JsonSerializable(typeof(UserConfig))]
+[JsonSerializable(typeof(Dictionary<string, UserConfig>))]
+[JsonSerializable(typeof(SessionUsers))]
+[JsonSerializable(typeof(Daily))]
+[JsonSerializable(typeof(Day))]
+[JsonSerializable(typeof(Tick))]
+[JsonSerializable(typeof(ToastMessage))]
+[JsonSerializable(typeof(string))]
+public sealed partial class SharedApiJsonContext : JsonSerializerContext { }
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(ServerConfig))]
+[JsonSerializable(typeof(ClientConfig))]
+[JsonSerializable(typeof(SessionUsers))]
+public sealed partial class SharedFileJsonContext : JsonSerializerContext { }

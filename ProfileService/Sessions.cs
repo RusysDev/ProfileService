@@ -1,9 +1,8 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using ProfileService;
 
 namespace ProfileService;
 
@@ -14,74 +13,132 @@ public class SessionUser {
 	public string? Station { get; set; }
 	public UserState State { get; set; }
 
-	public void Logoff() { Process.Start(new ProcessStartInfo("logoff", Id.ToString()) { CreateNoWindow = true }); }
-	public void Lock() { Process.Start(new ProcessStartInfo("tsdiscon", Id.ToString()) { CreateNoWindow = true }); }
+	public void Logoff() => SessionManager.LogoffSession(Id);
+	public void Lock() => SessionManager.DisconnectSession(Id);
 
-	public void Msg(string title, string text, ToastIcon? icon=null,bool prio=false) => new ToastMessage() { Title = title, Message = text, Icon = icon, Priority=prio }.Send(Name ?? "");
+	public void Msg(string title, string text, ToastIcon? icon = null, bool prio = false, string? tag = null, int? expirationSeconds = null) =>
+		new ToastMessage(title, text) { Icon = icon, Priority = prio, Tag = tag, ExpirationSeconds = expirationSeconds }.Send(Name ?? "");
 
-	public void Disable(bool @lock = true) => SessionManager.DisableUser(Name ?? "null", @lock);
+	public Task MsgAsync(string title, string text, ToastIcon? icon = null, bool prio = false, string? tag = null, int? expirationSeconds = null, CancellationToken ct = default) =>
+		new ToastMessage(title, text) { Icon = icon, Priority = prio, Tag = tag, ExpirationSeconds = expirationSeconds }.SendAsync(Name ?? "", ct);
+
+	public void Disable(bool @lock = true) {
+		if (!string.IsNullOrWhiteSpace(Name)) {
+			SessionManager.DisableUser(Name, @lock);
+		}
+	}
+
 	public enum UserState { Other, Active, Disconnected, Idle }
-
 }
 
-
-
 public static class SessionManager {
-	[DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSEnumerateSessions(IntPtr hServer, int Reserved, int Version, ref IntPtr ppSessionInfo, ref int pCount);
-	[DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr pMemory);
-	[DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQuerySessionInformation(IntPtr hServer, int SessionId, int WTSInfoClass, out IntPtr ppBuffer, out int pBytesReturned);
+	[DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+	private static extern bool WTSEnumerateSessions(IntPtr hServer, int Reserved, int Version, ref IntPtr ppSessionInfo, ref int pCount);
 
-	private const int WTS_CURRENT_SERVER_HANDLE = 0;
-	private const int WTSUserName = 5;
-	private const int WTSSessionInfoEx = 25;
+	[DllImport("wtsapi32.dll")]
+	private static extern void WTSFreeMemory(IntPtr pMemory);
 
-	private const uint WTS_SESSIONSTATE_LOCK = 0x0;
+	[DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+	private static extern bool WTSQuerySessionInformation(IntPtr hServer, int SessionId, int WTSInfoClass, out IntPtr ppBuffer, out int pBytesReturned);
 
-	public enum WTS_CONNECT_STATE_CLASS {
+	[DllImport("wtsapi32.dll", SetLastError = true)]
+	private static extern bool WTSLogoffSession(IntPtr hServer, int SessionId, bool bWait);
+
+	[DllImport("wtsapi32.dll", SetLastError = true)]
+	private static extern bool WTSDisconnectSession(IntPtr hServer, int SessionId, bool bWait);
+
+	private static readonly IntPtr WtsCurrentServerHandle = IntPtr.Zero;
+	private const int WtsUserName = 5;
+	private const int WtsSessionInfoEx = 25;
+	private const uint WtsSessionStateLock = 0x0;
+
+	private enum WTS_CONNECT_STATE_CLASS {
 		WTSActive, WTSConnected, WTSConnectQuery, WTSShadow,
 		WTSDisconnected, WTSIdle, WTSListen, WTSReset, WTSDown, WTSInit
 	}
 
-	[StructLayout(LayoutKind.Sequential)]
+	[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 	private struct WTS_SESSION_INFO {
 		public int SessionId;
-		[MarshalAs(UnmanagedType.LPStr)]
+		[MarshalAs(UnmanagedType.LPWStr)]
 		public string pWinStationName;
 		public WTS_CONNECT_STATE_CLASS State;
 	}
 
+	private static readonly ConcurrentDictionary<string, CancellationTokenSource> DisabledUsers = new(StringComparer.OrdinalIgnoreCase);
 
-	private static CancellationTokenSource? _disableToken;
-	private static ConcurrentDictionary<string, CancellationTokenSource?> DisabledUsers { get; set; } = [];
-	public static void DisableUser(string username, bool @lock = true) {
-		var du = DisabledUsers.TryGetValue(username, out var ct);
-		if (@lock) {
-			if (!du || ct is null) {
-				DisabledUsers[username] = ct = new();
-				_ = Task.Run(async () => {
-					try {
-						Lock(username, true);
-						new ToastMessage() { Icon = @lock ? ToastIcon.Lock : ToastIcon.Unlock, Title = $"Vartotojas {(@lock ? "užrakintas" : "atrakintas")}", Priority = true }.Send(username);
-						await Task.Delay(TimeSpan.FromSeconds(10), ct.Token); //Todo: from config;
-						Lock(username, false);
-						DisabledUsers[username] = null;
-					}
-					catch (OperationCanceledException) { }
+	public static void LogoffSession(int sessionId) =>
+		_ = WTSLogoffSession(WtsCurrentServerHandle, sessionId, false);
 
-				}, ct.Token);
-			}
+	public static void DisconnectSession(int sessionId) =>
+		_ = WTSDisconnectSession(WtsCurrentServerHandle, sessionId, false);
+
+	public static void EnableUser(string username) {
+		if (string.IsNullOrWhiteSpace(username)) return;
+		if (DisabledUsers.TryRemove(username, out var cts)) {
+			try { cts.Cancel(); }
+			finally { cts.Dispose(); }
 		}
-		else if (du) {
-			ct?.Cancel(); DisabledUsers[username] = null;
-			if (ct is not null) { Lock(username, false); }
+		SetAccountDisabled(username, false);
+	}
+
+	public static void DisableUser(string username, bool @lock = true) {
+		if (string.IsNullOrWhiteSpace(username)) return;
+
+		if (@lock) {
+			var cts = new CancellationTokenSource();
+			if (!DisabledUsers.TryAdd(username, cts)) {
+				cts.Dispose();
+				return;
+			}
+
+			var token = cts.Token;
+			_ = Task.Run(async () => {
+				try {
+					SetAccountDisabled(username, true);
+					await new ToastMessage("Vartotojas užrakintas", "") {
+						Icon = ToastIcon.Lock,
+						Priority = true
+					}.SendAsync(username, token).ConfigureAwait(false);
+
+					int delaySec = Math.Max(5, Config.Data.LockUnlock);
+					await Task.Delay(TimeSpan.FromSeconds(delaySec), token).ConfigureAwait(false);
+					SetAccountDisabled(username, false);
+				}
+				catch (OperationCanceledException) { }
+				finally {
+					if (DisabledUsers.TryRemove(new KeyValuePair<string, CancellationTokenSource>(username, cts))) {
+						cts.Dispose();
+					}
+				}
+			}, CancellationToken.None);
+		}
+		else if (DisabledUsers.TryRemove(username, out var existing)) {
+			try { existing.Cancel(); }
+			finally { existing.Dispose(); }
+			SetAccountDisabled(username, false);
 		}
 	}
 
-	private static void Lock(string user, bool lck) =>
-		Process.Start(new ProcessStartInfo("net", $"user {user} /active:{(lck ? "no" : "yes")}") { CreateNoWindow = true, UseShellExecute = false, Verb = "runas" });
+	public static void CancelAll() {
+		foreach (var kv in DisabledUsers.ToArray()) {
+			if (DisabledUsers.TryRemove(kv)) {
+				try { kv.Value.Cancel(); }
+				finally { kv.Value.Dispose(); }
+			}
+		}
+	}
 
-
-
+	private static void SetAccountDisabled(string user, bool disabled) {
+		var psi = new ProcessStartInfo("net") {
+			CreateNoWindow = true,
+			UseShellExecute = false
+		};
+		psi.ArgumentList.Add("user");
+		psi.ArgumentList.Add(user);
+		psi.ArgumentList.Add(disabled ? "/active:no" : "/active:yes");
+		Process.Start(psi)?.Dispose();
+	}
 
 	private static SessionUser.UserState MapState(WTS_CONNECT_STATE_CLASS state) => state switch {
 		WTS_CONNECT_STATE_CLASS.WTSActive => SessionUser.UserState.Active,
@@ -96,20 +153,54 @@ public static class SessionManager {
 		var ret = new List<SessionUser>();
 		IntPtr ppSessionInfo = IntPtr.Zero;
 		int count = 0;
-		if (!WTSEnumerateSessions(WTS_CURRENT_SERVER_HANDLE, 0, 1, ref ppSessionInfo, ref count)) { return ret; }
-		int dataSize = Marshal.SizeOf(typeof(WTS_SESSION_INFO));
-		IntPtr current = ppSessionInfo;
-		for (int i = 0; i < count; i++) {
-			var si = Marshal.PtrToStructure<WTS_SESSION_INFO>(current);
-			current = IntPtr.Add(current, dataSize);
-			var locked = IsSessionLocked(si.SessionId);
-			if (unlocked && (si.State != WTS_CONNECT_STATE_CLASS.WTSActive || locked)) { continue; } //Ignore inactive;
-			if (WTSQuerySessionInformation(WTS_CURRENT_SERVER_HANDLE, si.SessionId, WTSUserName, out IntPtr buffer, out int bytes) && bytes > 1) {
-				string username = Marshal.PtrToStringAnsi(buffer) ?? string.Empty;
-				ret.Add(new SessionUser() { Id = si.SessionId, Name = username.ToLower(), State = MapState(si.State), Station = si.pWinStationName, Locked = locked });
+
+		if (!WTSEnumerateSessions(WtsCurrentServerHandle, 0, 1, ref ppSessionInfo, ref count)) {
+			return ret;
+		}
+
+		try {
+			int dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+			IntPtr current = ppSessionInfo;
+			for (int i = 0; i < count; i++) {
+				var si = Marshal.PtrToStructure<WTS_SESSION_INFO>(current);
+				current = IntPtr.Add(current, dataSize);
+
+				if (unlocked && si.State != WTS_CONNECT_STATE_CLASS.WTSActive) {
+					continue;
+				}
+
+				bool locked = IsSessionLocked(si.SessionId);
+				if (unlocked && locked) {
+					continue;
+				}
+
+				if (WTSQuerySessionInformation(WtsCurrentServerHandle, si.SessionId, WtsUserName, out IntPtr buffer, out int bytes)) {
+					try {
+						if (bytes > 2) {
+							string username = Marshal.PtrToStringUni(buffer) ?? string.Empty;
+							if (!string.IsNullOrEmpty(username)) {
+								ret.Add(new SessionUser {
+									Id = si.SessionId,
+									Name = username.ToLowerInvariant(),
+									State = MapState(si.State),
+									Station = si.pWinStationName,
+									Locked = locked
+								});
+							}
+						}
+					}
+					finally {
+						WTSFreeMemory(buffer);
+					}
+				}
 			}
 		}
-		WTSFreeMemory(ppSessionInfo);
+		finally {
+			if (ppSessionInfo != IntPtr.Zero) {
+				WTSFreeMemory(ppSessionInfo);
+			}
+		}
+
 		return ret;
 	}
 
@@ -118,32 +209,33 @@ public static class SessionManager {
 	[StructLayout(LayoutKind.Sequential)] private struct WTSINFOEX_LEVEL1 { public uint SessionId; public uint SessionState; public int SessionFlags; }
 
 	private static bool IsSessionLocked(int sessionId) {
-		if (WTSQuerySessionInformation(WTS_CURRENT_SERVER_HANDLE, sessionId, WTSSessionInfoEx, out IntPtr buffer, out int bytes)) {
+		if (WTSQuerySessionInformation(WtsCurrentServerHandle, sessionId, WtsSessionInfoEx, out IntPtr buffer, out int bytes)) {
 			try {
 				if (bytes >= Marshal.SizeOf<WTSINFOEX>()) {
 					var info = Marshal.PtrToStructure<WTSINFOEX>(buffer);
 					if (info.Level == 1) {
-						return info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+						return info.Data.WTSInfoExLevel1.SessionFlags == WtsSessionStateLock;
 					}
 				}
 			}
-			finally { WTSFreeMemory(buffer); }
+			finally {
+				WTSFreeMemory(buffer);
+			}
 		}
 		return false;
 	}
 
+	public static void Send(this ToastMessage msg, string username) =>
+		SendAsync(msg, username).GetAwaiter().GetResult();
 
-
-
-
-
-
-	public static void Send(this ToastMessage msg, string username) {
+	public static async Task SendAsync(this ToastMessage msg, string username, CancellationToken ct = default) {
+		if (string.IsNullOrWhiteSpace(username)) return;
 		try {
-			using var client = new NamedPipeClientStream(".", $"local\\ToastPipe_{username}", PipeDirection.Out);
-			client.Connect(5000);
-			JsonSerializer.Serialize(client, msg);
+			using var client = new NamedPipeClientStream(".", ToastPipe.GetPipeName(username), PipeDirection.Out, PipeOptions.Asynchronous);
+			await client.ConnectAsync(1000, ct).ConfigureAwait(false);
+			await JsonSerializer.SerializeAsync(client, msg, ToastJsonContext.Default.ToastMessage, ct).ConfigureAwait(false);
 		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
 		catch { }
 	}
 }
