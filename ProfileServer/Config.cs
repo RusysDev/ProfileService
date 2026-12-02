@@ -278,10 +278,24 @@ public static class Config {
 		}
 	}
 
-	public static void SetServiceVersion(string version) {
+	public static void SetBuildVersions(string serviceVersion, string toastVersion, string clientBuildCode) {
 		lock (_lock) {
-			Data.Client.ServiceVersion = version;
-			_version++;
+			bool changed = false;
+			if (!string.IsNullOrEmpty(serviceVersion) && Data.Client.ServiceVersion != serviceVersion) {
+				Data.Client.ServiceVersion = serviceVersion;
+				changed = true;
+			}
+			if (!string.IsNullOrEmpty(toastVersion) && Data.Client.ToastVersion != toastVersion) {
+				Data.Client.ToastVersion = toastVersion;
+				changed = true;
+			}
+			if (!string.IsNullOrEmpty(clientBuildCode) && Data.Client.ClientBuildCode != clientBuildCode) {
+				Data.Client.ClientBuildCode = clientBuildCode;
+				changed = true;
+			}
+			if (changed) {
+				_version++;
+			}
 		}
 	}
 

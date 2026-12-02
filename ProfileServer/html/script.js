@@ -2,7 +2,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const views = {
         "/admin": { viewId: "view-admin", navId: "nav-admin", onShow: showAdmin },
         "/admin/limits": { viewId: "view-limits", navId: "nav-limits", onShow: showLimits },
-        "/admin/message": { viewId: "view-message", navId: "nav-message", onShow: showMessage }
+        "/admin/message": { viewId: "view-message", navId: "nav-message", onShow: showMessage },
+        "/admin/downloads": { viewId: "view-downloads", navId: "nav-downloads", onShow: showDownloads }
     };
 
     function normalizePath(pathname) {
@@ -361,4 +362,60 @@ function showMessage() {
             }
         })
         .catch(() => { });
+}
+
+function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function showDownloads() {
+    const container = document.getElementById("downloads-list");
+    container.textContent = "Kraunama...";
+
+    fetch("/admin/manifest")
+        .then(res => {
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error(String(res.status));
+            return res.json();
+        })
+        .then(manifest => {
+            if (!manifest || !Array.isArray(manifest.files) || manifest.files.length === 0) {
+                container.textContent = "Atsisiuntimo failai nerasti.";
+                return;
+            }
+
+            const rows = manifest.files.map(f => {
+                const safeName = escapeHtml(f.fileName);
+                const safeCode = escapeHtml(f.buildCode || f.version || "-");
+                const safeSha = escapeHtml(f.sha256 || "");
+                const shortSha = safeSha ? `${safeSha.slice(0, 12)}…` : "-";
+                const url = `/admin/download/${encodeURIComponent(f.fileName)}`;
+                return `<tr>
+                    <td><strong>${safeName}</strong></td>
+                    <td><code>${safeCode}</code></td>
+                    <td>${escapeHtml(formatBytes(f.size))}</td>
+                    <td title="${safeSha}"><code>${shortSha}</code></td>
+                    <td><a href="${url}" class="btn-green" style="display:inline-block;padding:6px 10px;text-decoration:none;">Atsisiųsti</a></td>
+                </tr>`;
+            }).join("");
+
+            container.innerHTML = `<div class="card" style="max-width: 780px;">
+                <h3>Versijos</h3>
+                <p><strong>ProfileServer:</strong> <code>${escapeHtml(manifest.serverVersion || "-")}</code></p>
+                <p><strong>Kliento paketas:</strong> <code>${escapeHtml(manifest.clientVersion || "-")}</code> (kodas: <code>${escapeHtml(manifest.clientBuildCode || "-")}</code>)</p>
+                <p><strong>ProfileService:</strong> <code>${escapeHtml(manifest.serviceVersion || "-")}</code> | <strong>Toast:</strong> <code>${escapeHtml(manifest.toastVersion || "-")}</code></p>
+                <div class="table-responsive">
+                    <table border="1" cellpadding="5">
+                        <tr><th>Failas</th><th>Build kodas</th><th>Dydis</th><th>SHA-256</th><th></th></tr>
+                        ${rows}
+                    </table>
+                </div>
+            </div>`;
+        })
+        .catch(() => {
+            container.textContent = "Nepavyko užkrauti atsisiuntimų sąrašo.";
+        });
 }

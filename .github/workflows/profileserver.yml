@@ -6,7 +6,10 @@ on:
       - main
     paths:
       - 'ProfileServer/**'
+      - 'ProfileService/**'
+      - 'Toast/**'
       - 'Shared/**'
+      - 'build-release.sh'
   workflow_dispatch:
 
 jobs:
@@ -15,25 +18,18 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up .NET SDK
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: '8.0.x'
 
-    - name: Restore dependencies
-      run: dotnet restore ProfileServer/ProfileServer.csproj -r linux-arm64
-
-    - name: Build
-      run: dotnet build ProfileServer/ProfileServer.csproj --configuration Release -r linux-arm64 --no-restore
-
-    - name: Publish for Linux ARM64
-      run: dotnet publish ProfileServer/ProfileServer.csproj --configuration Release --runtime linux-arm64 --self-contained false --output ./publish-output /p:PublishSingleFile=true --no-restore
-
-    - name: Create Release Archive
+    - name: Build and Package Server + Client Downloads
       run: |
-        cd ./publish-output
-        tar -czvf ../profileserver-linux-arm64.tar.gz *
+        chmod +x ./build-release.sh
+        ./build-release.sh
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4

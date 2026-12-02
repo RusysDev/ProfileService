@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8" />
@@ -11,6 +11,7 @@
         <a href="/admin" id="nav-admin">Laikas</a>
         <a href="/admin/limits" id="nav-limits">Limitai</a>
         <a href="/admin/message" id="nav-message">Pranešimai</a>
+        <a href="/admin/downloads" id="nav-downloads">Atsisiuntimai</a>
     </nav>
 
     <!-- Admin / Time View -->
@@ -64,6 +65,11 @@
                 <button type="submit" id="sendBtn">Siųsti</button>
             </form>
         </div>
+    </div>
+
+    <!-- Downloads View -->
+    <div id="view-downloads" class="view" style="display:none;">
+        <div id="downloads-list">Kraunama...</div>
     </div>
 
     <script src="/admin/script.js"></script>
