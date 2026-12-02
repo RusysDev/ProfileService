@@ -55,7 +55,8 @@ if (args.Length > 0 && args[0].Equals("--test", StringComparison.OrdinalIgnoreCa
 			: ToastIcon.Info,
 		Priority = false
 	};
-	new ToastService(title, aumid).Show(testMsg);
+	using var testSvc = new ToastService(title, aumid);
+	testSvc.Show(testMsg);
 	return;
 }
 
@@ -71,7 +72,8 @@ if (!isNewInstance) {
 
 	if (!TryForwardToRunningInstance(pipeName, runningMsg)) {
 		try {
-			new ToastService(title, aumid, registerShortcut: false).Show(runningMsg);
+			using var dupSvc = new ToastService(title, aumid, registerShortcut: false);
+			dupSvc.Show(runningMsg);
 		}
 		catch (Exception ex) {
 			LogError("Failed to display duplicate-instance toast", ex);
@@ -96,6 +98,7 @@ try {
 		LogError("Failed to initialize ToastService with shortcut registration; retrying without registration", ex);
 		toast = new ToastService(title, aumid, registerShortcut: false);
 	}
+	using var toastScope = toast;
 
 	using var server = NamedPipeServerStreamAcl.Create(
 		pipeName,

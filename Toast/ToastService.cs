@@ -4,12 +4,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml.Linq;
-using Windows.Data.Xml.Dom;
-using Windows.UI.Notifications;
 
 namespace Toast;
 
-public class ToastService {
+public sealed class ToastService : IDisposable {
 	private const uint StgmRead = 0x00000000;
 	private const int MaxWinRtIdentifierLength = 64;
 
@@ -17,7 +15,7 @@ public class ToastService {
 	public string Product { get; }
 
 	private readonly FrozenDictionary<ToastIcon, string> _iconUris;
-	private ToastNotifier? _notifier;
+	private WinRtToastNotifier? _notifier;
 
 	public ToastService(string name, string product, bool registerShortcut = true) {
 		Name = name;
@@ -59,31 +57,29 @@ public class ToastService {
 			toastEl.Add(new XElement("audio", new XAttribute("src", soundSrc)));
 		}
 
-		var xmlDoc = new XmlDocument();
-		xmlDoc.LoadXml(toastEl.ToString(SaveOptions.DisableFormatting));
+		string xml = toastEl.ToString(SaveOptions.DisableFormatting);
+		string? tag = !string.IsNullOrWhiteSpace(msg.Tag) ? TruncateWinRtId(msg.Tag) : null;
+		string? group = !string.IsNullOrWhiteSpace(msg.Group) ? TruncateWinRtId(msg.Group) : null;
+		DateTimeOffset? expiry = msg.ExpirationSeconds is > 0
+			? DateTimeOffset.UtcNow.AddSeconds(msg.ExpirationSeconds.Value)
+			: null;
 
-		var notification = new ToastNotification(xmlDoc);
-		if (msg.Priority) {
-			notification.Priority = ToastNotificationPriority.High;
-		}
-		if (!string.IsNullOrWhiteSpace(msg.Tag)) {
-			notification.Tag = TruncateWinRtId(msg.Tag);
-		}
-		if (!string.IsNullOrWhiteSpace(msg.Group)) {
-			notification.Group = TruncateWinRtId(msg.Group);
-		}
-		if (msg.ExpirationSeconds is > 0) {
-			notification.ExpirationTime = DateTimeOffset.Now.AddSeconds(msg.ExpirationSeconds.Value);
-		}
+		using var notification = WinRtToast.CreateNotification(xml, msg.Priority, tag, group, expiry);
 
 		try {
-			(_notifier ??= ToastNotificationManager.CreateToastNotifier(Product)).Show(notification);
+			(_notifier ??= WinRtToast.CreateNotifier(Product)).Show(notification);
 		}
 		catch (COMException) {
 			// Recreate notifier once if Windows Notification Platform / Explorer restarted
-			_notifier = ToastNotificationManager.CreateToastNotifier(Product);
+			_notifier?.Dispose();
+			_notifier = WinRtToast.CreateNotifier(Product);
 			_notifier.Show(notification);
 		}
+	}
+
+	public void Dispose() {
+		_notifier?.Dispose();
+		_notifier = null;
 	}
 
 	private static string TruncateWinRtId(string value) =>
