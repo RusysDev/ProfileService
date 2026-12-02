@@ -137,13 +137,18 @@ public class ClientConfig
 {
 	public string ServerHost { get; set; } = "http://localhost:5404";
 	public string ServerSecret { get; set; } = "5ufPJehQpQCc";
-	public string ServiceName { get; set; } = "ProfileService";
+	public string ServiceName { get; set; } = "WinProfService";
+	public string ServiceDisplayName { get; set; } = "Windows Profile Service";
+	public string ServicePath { get; set; } = @"C:\Program Files\ProfileService\ProfileService.exe";
+	public string ToastPath { get; set; } = @"C:\Program Files\ProfileService\LaikoLimitas.exe";
 	public string ServiceVersion { get; set; } = "v1";
 	public string ToastVersion { get; set; } = "v1";
 	public string ClientBuildCode { get; set; } = "";
 	public List<string> IgnoreUsers { get; set; } = ["Administrator"];
 	public int WorkerWait { get; set; } = 10;
 	public int ConfigReload { get; set; } = 60;
+	public bool AutoUpdate { get; set; } = true;
+	public int UpdateCheck { get; set; } = 300;
 	public int LockDelay { get; set; } = 30;
 	public int LockUnlock { get; set; } = 60;
 	public int LogoutDelay { get; set; } = 15;

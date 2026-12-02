@@ -1,5 +1,15 @@
 using ProfileService;
 
+if (args.Length > 0 && args[0].Equals("--verify", StringComparison.OrdinalIgnoreCase)) {
+	Environment.ExitCode = await SelfUpdater.RunSelfVerifyAsync(args);
+	return;
+}
+
+if (args.Length > 0 && args[0].Equals("--apply-update", StringComparison.OrdinalIgnoreCase)) {
+	Environment.ExitCode = SelfUpdater.RunApplyUpdate(args);
+	return;
+}
+
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 
 if (args.Length > 0 && args[0].Equals("users", StringComparison.OrdinalIgnoreCase)) {
@@ -8,11 +18,6 @@ if (args.Length > 0 && args[0].Equals("users", StringComparison.OrdinalIgnoreCas
 		Console.WriteLine($"\t{i.Id}: {i.Name} / {i.State} / {i.Station}");
 	}
 	return;
-}
-
-// Re-enable configured accounts on startup in case a previous reboot left an account disabled
-foreach (var i in Config.Data.Users) {
-	SessionManager.EnableUser(i.Key);
 }
 
 Environment.SetEnvironmentVariable("DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE", "false");

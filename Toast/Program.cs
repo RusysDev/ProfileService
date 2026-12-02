@@ -13,6 +13,38 @@ const long MaxLogBytes = 256 * 1024;
 var assembly = Assembly.GetExecutingAssembly();
 string title = assembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? "Laiko Limitas";
 string aumid = assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product ?? "RusysDev.LaikoLimitas.0.3";
+string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "v1";
+
+if (args.Length > 0 && args[0].Equals("--verify", StringComparison.OrdinalIgnoreCase)) {
+	try {
+		var sample = new ToastMessage("Verify", "Self-check") { Icon = ToastIcon.Info, Priority = false, Tag = "verify" };
+		string json = JsonSerializer.Serialize(sample, ToastJsonContext.Default.ToastMessage);
+		var parsed = JsonSerializer.Deserialize(json, ToastJsonContext.Default.ToastMessage);
+		if (parsed is null || parsed.Title != "Verify") {
+			Console.Error.WriteLine("Toast JSON self-check failed.");
+			Environment.ExitCode = 1;
+			return;
+		}
+
+		foreach (var icon in Enum.GetValues<ToastIcon>()) {
+			string resName = $"images/{icon.ToString().ToLowerInvariant()}.png";
+			using var stream = assembly.GetManifestResourceStream(resName);
+			if (stream is null || stream.Length == 0) {
+				Console.Error.WriteLine($"Missing embedded icon resource: {resName}");
+				Environment.ExitCode = 1;
+				return;
+			}
+		}
+
+		Console.WriteLine($"VERIFY_OK:{version}");
+		return;
+	}
+	catch (Exception ex) {
+		Console.Error.WriteLine($"Toast verification failed: {ex.Message}");
+		Environment.ExitCode = 1;
+		return;
+	}
+}
 
 if (args.Length > 0 && args[0].Equals("--test", StringComparison.OrdinalIgnoreCase)) {
 	var testMsg = new ToastMessage(
