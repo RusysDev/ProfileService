@@ -1,5 +1,15 @@
 using ProfileService;
 
+if (args.Length > 0 && args[0].Equals("--set-secret", StringComparison.OrdinalIgnoreCase)) {
+	Environment.ExitCode = SecretStore.RunSetSecret(args);
+	return;
+}
+
+if (args.Length > 0 && args[0].Equals("--delete-secret", StringComparison.OrdinalIgnoreCase)) {
+	Environment.ExitCode = SecretStore.RunDeleteSecret();
+	return;
+}
+
 if (args.Length > 0 && args[0].Equals("--verify", StringComparison.OrdinalIgnoreCase)) {
 	Environment.ExitCode = await SelfUpdater.RunSelfVerifyAsync(args);
 	return;

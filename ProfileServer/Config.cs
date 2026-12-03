@@ -1,5 +1,6 @@
 using ProfileService;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ProfileServer;
@@ -255,8 +256,16 @@ public static class Config {
 			loaded = JsonSerializer.Deserialize(File.ReadAllText(_cfgPath), SharedFileJsonContext.Default.ServerConfig);
 		}
 		Data = loaded ?? new ServerConfig();
+		if (string.IsNullOrWhiteSpace(Data.Client.ServerSecret)) {
+			Data.Client.ServerSecret = GenerateSecret();
+		}
 		Data.Client.Users = new Dictionary<string, UserConfig>(Data.Client.Users, StringComparer.OrdinalIgnoreCase);
 		Save();
+	}
+
+	private static string GenerateSecret() {
+		const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+		return RandomNumberGenerator.GetString(chars, 32);
 	}
 
 	public static int GetWorkerWait() {

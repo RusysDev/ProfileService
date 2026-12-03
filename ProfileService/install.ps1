@@ -29,9 +29,18 @@ if ($ServerHost -notmatch '^https?://') {
 }
 
 if ([string]::IsNullOrWhiteSpace($SecretKey)) {
-    $SecretKey = Read-Host "Enter server secret key (X-API-Key)"
+    $secureSecret = Read-Host "Enter server secret key (X-API-Key)" -AsSecureString
+    if ($null -ne $secureSecret) {
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureSecret)
+        try {
+            $SecretKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            $secureSecret.Dispose()
+        }
+    }
 }
-$SecretKey = $SecretKey.Trim()
+$SecretKey = if ($null -ne $SecretKey) { $SecretKey.Trim() } else { "" }
 if ([string]::IsNullOrWhiteSpace($SecretKey)) {
     throw "Server secret key is required."
 }
@@ -116,9 +125,57 @@ if (Test-Path $laikoSourcePath) {
     Invoke-WebRequest -Uri "$ServerHost/api/download/toast" -Headers $headers -OutFile $laikoDestPath -UseBasicParsing -ErrorAction Stop
 }
 
-# Write/update client config.json next to the service executable so it connects immediately
-$cfg.serverHost = $ServerHost
-$cfg.serverSecret = $SecretKey
+# Store secret key in Windows LSA Private Data (readable only by SYSTEM and Administrators)
+Write-Host "  Storing server secret in Windows LSA secret store..." -ForegroundColor DarkCyan
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $destPath
+$psi.Arguments = "--set-secret"
+$psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
+$psi.RedirectStandardInput = $true
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+
+$proc = [System.Diagnostics.Process]::Start($psi)
+if ($null -eq $proc) {
+    throw "Failed to launch '$destPath --set-secret'."
+}
+try {
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $writer = New-Object System.IO.StreamWriter($proc.StandardInput.BaseStream, $utf8NoBom)
+    try {
+        $writer.Write($SecretKey)
+        $writer.Flush()
+    } finally {
+        $writer.Dispose()
+    }
+
+    if (-not $proc.WaitForExit(15000)) {
+        try { $proc.Kill() } catch { }
+        throw "Timed out storing server secret in Windows LSA secret store."
+    }
+    $null = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult().Trim()
+    if ($proc.ExitCode -ne 0) {
+        throw "Failed to store server secret in Windows LSA secret store (exit $($proc.ExitCode)): $stderr"
+    }
+} finally {
+    $proc.Dispose()
+}
+
+# Clear secret references now that downloads and LSA storage are complete
+$SecretKey = $null
+$headers = $null
+
+# Write/update client config.json next to the service executable (without serverSecret)
+$cfg | Add-Member -NotePropertyName "serverHost" -NotePropertyValue $ServerHost -Force
+$secretProp = $cfg.PSObject.Properties["serverSecret"]
+if ($null -ne $secretProp) {
+    $cfg.PSObject.Properties.Remove($secretProp.Name)
+}
 $configDestPath = Join-Path $destDir "config.json"
 $configJson = $cfg | ConvertTo-Json -Depth 10
 [System.IO.File]::WriteAllText($configDestPath, $configJson, (New-Object System.Text.UTF8Encoding($false)))

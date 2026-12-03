@@ -15,8 +15,10 @@ public static class Extensions {
 	public static RouteHandlerBuilder RequireApiKey(this RouteHandlerBuilder endpoint) =>
 		endpoint.AddEndpointFilter(async (context, next) => {
 			var httpContext = context.HttpContext;
-			if (!httpContext.Request.Headers.TryGetValue("x-api-key", out var extractedKey) ||
-				!FixedTimeEquals(extractedKey.ToString(), Config.GetServerSecret())) {
+			string expectedSecret = Config.GetServerSecret();
+			if (string.IsNullOrEmpty(expectedSecret) ||
+				!httpContext.Request.Headers.TryGetValue("x-api-key", out var extractedKey) ||
+				!FixedTimeEquals(extractedKey.ToString(), expectedSecret)) {
 				return Results.Unauthorized();
 			}
 			return await next(context);

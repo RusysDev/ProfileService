@@ -136,7 +136,8 @@ public class ServerConfig
 public class ClientConfig
 {
 	public string ServerHost { get; set; } = "http://localhost:5404";
-	public string ServerSecret { get; set; } = "5ufPJehQpQCc";
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string ServerSecret { get; set; } = "";
 	public string ServiceName { get; set; } = "WinProfService";
 	public string ServiceDisplayName { get; set; } = "Windows Profile Service";
 	public string ServicePath { get; set; } = @"C:\Program Files\ProfileService\ProfileService.exe";
@@ -153,6 +154,13 @@ public class ClientConfig
 	public int LockUnlock { get; set; } = 60;
 	public int LogoutDelay { get; set; } = 15;
 	public Dictionary<string, UserConfig> Users { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+	public ClientConfig CloneWithoutSecret()
+	{
+		var copy = (ClientConfig)MemberwiseClone();
+		copy.ServerSecret = null!;
+		return copy;
+	}
 
 	public bool IsIgnoredUser(string username)
 	{

@@ -270,7 +270,9 @@ internal static partial class SelfUpdater {
 				BaseAddress = new Uri(Config.Data.ServerHost),
 				Timeout = TimeSpan.FromMinutes(2)
 			};
-			downloadClient.DefaultRequestHeaders.Add("X-API-Key", Config.Data.ServerSecret);
+			if (!string.IsNullOrEmpty(Config.Data.ServerSecret)) {
+				downloadClient.DefaultRequestHeaders.Add("X-API-Key", Config.Data.ServerSecret);
+			}
 
 			using var rsp = await downloadClient.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 			if (!rsp.IsSuccessStatusCode) {
@@ -402,12 +404,16 @@ internal static partial class SelfUpdater {
 			}
 
 			// 5. Verify live authenticated connectivity & API deserialization against ProfileServer
-			if (!skipNetwork && cfg is not null && !string.IsNullOrWhiteSpace(cfg.ServerHost) && !string.IsNullOrWhiteSpace(cfg.ServerSecret)) {
+			string? secret = SecretStore.TryGet();
+			if (string.IsNullOrWhiteSpace(secret)) {
+				secret = cfg?.ServerSecret;
+			}
+			if (!skipNetwork && cfg is not null && !string.IsNullOrWhiteSpace(cfg.ServerHost) && !string.IsNullOrWhiteSpace(secret)) {
 				using var client = new HttpClient {
 					BaseAddress = new Uri(cfg.ServerHost),
 					Timeout = TimeSpan.FromSeconds(5)
 				};
-				client.DefaultRequestHeaders.Add("X-API-Key", cfg.ServerSecret);
+				client.DefaultRequestHeaders.Add("X-API-Key", secret);
 				using var rsp = await client.GetAsync("/api/config").ConfigureAwait(false);
 				if (!rsp.IsSuccessStatusCode) {
 					Console.Error.WriteLine($"Server /api/config verification returned HTTP {(int)rsp.StatusCode}.");

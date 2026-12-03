@@ -147,6 +147,7 @@ public static class Config {
 	private static readonly string _cfg = "config.json";
 	private static EntityTagHeaderValue? _lastConfigETag;
 	private static string _lastConfigHash = string.Empty;
+	private static bool _usingSecretStore;
 
 	public static ClientConfig Data { get; set; } = new();
 	public static bool WebConn { get; set; }
@@ -163,7 +164,9 @@ public static class Config {
 				BaseAddress = new Uri(Data.ServerHost),
 				Timeout = TimeSpan.FromSeconds(2)
 			};
-			ret.DefaultRequestHeaders.Add("X-API-Key", Data.ServerSecret);
+			if (!string.IsNullOrEmpty(Data.ServerSecret)) {
+				ret.DefaultRequestHeaders.Add("X-API-Key", Data.ServerSecret);
+			}
 			return ret;
 		}
 	}
@@ -178,7 +181,25 @@ public static class Config {
 			}
 			catch { }
 		}
+
+		bool fileHadSecret = !string.IsNullOrWhiteSpace(loaded?.ServerSecret);
 		Data = Normalize(loaded ?? new ClientConfig());
+
+		if (SecretStore.IsSupported) {
+			string? storedSecret = SecretStore.TryGet();
+			if (!string.IsNullOrWhiteSpace(storedSecret)) {
+				Data.ServerSecret = storedSecret;
+				_usingSecretStore = true;
+				if (fileHadSecret) {
+					TrySaveConfigFile(Data);
+				}
+			}
+			else if (fileHadSecret && SecretStore.TrySet(Data.ServerSecret)) {
+				_usingSecretStore = true;
+				TrySaveConfigFile(Data);
+			}
+		}
+
 		HClient = GetClient;
 		Reload();
 	}
@@ -225,16 +246,31 @@ public static class Config {
 				var ret = JsonSerializer.Deserialize(res, SharedApiJsonContext.Default.ClientConfig);
 				if (ret is not null) {
 					ret = Normalize(ret);
+					string? secretToPersist = null;
 					string saveJson;
 					lock (_lock) {
-						bool endpointChanged = ret.ServerSecret != Data.ServerSecret || ret.ServerHost != Data.ServerHost;
+						if (string.IsNullOrWhiteSpace(ret.ServerSecret)) {
+							ret.ServerSecret = Data.ServerSecret;
+						}
+						bool secretChanged = !string.Equals(ret.ServerSecret, Data.ServerSecret, StringComparison.Ordinal);
+						bool endpointChanged = secretChanged || !string.Equals(ret.ServerHost, Data.ServerHost, StringComparison.Ordinal);
+						if (SecretStore.IsSupported && !string.IsNullOrWhiteSpace(ret.ServerSecret) && (secretChanged || !_usingSecretStore)) {
+							secretToPersist = ret.ServerSecret;
+						}
 						Data = ret;
 						_lastConfigHash = newHash;
 						if (endpointChanged) {
 							HClient = GetClient;
 							_lastConfigETag = null;
 						}
-						saveJson = JsonSerializer.Serialize(Data, SharedFileJsonContext.Default.ClientConfig);
+					}
+
+					if (secretToPersist is not null && SecretStore.TrySet(secretToPersist)) {
+						lock (_lock) _usingSecretStore = true;
+					}
+
+					lock (_lock) {
+						saveJson = SerializeForDiskLocked(Data);
 					}
 					FileStorage.AtomicWriteAllText(CfgFile, saveJson);
 				}
@@ -248,7 +284,22 @@ public static class Config {
 		}
 	}
 
+	private static string SerializeForDiskLocked(ClientConfig cfg) =>
+		JsonSerializer.Serialize(
+			_usingSecretStore ? cfg.CloneWithoutSecret() : cfg,
+			SharedFileJsonContext.Default.ClientConfig);
+
+	private static void TrySaveConfigFile(ClientConfig cfg) {
+		try {
+			string json;
+			lock (_lock) json = SerializeForDiskLocked(cfg);
+			FileStorage.AtomicWriteAllText(CfgFile, json);
+		}
+		catch { }
+	}
+
 	private static ClientConfig Normalize(ClientConfig cfg) {
+		cfg.ServerSecret ??= "";
 		cfg.Users = new Dictionary<string, UserConfig>(cfg.Users, StringComparer.OrdinalIgnoreCase);
 		return cfg;
 	}
